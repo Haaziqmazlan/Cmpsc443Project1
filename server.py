@@ -3,7 +3,8 @@
 
 import socket
 import os
-
+import srp
+import binascii
 # --- Configuration ---
 HOST = '127.0.0.1'  # Standard loopback interface address (localhost)
 # DEFAULT_IDS = {"user1", "user2", "admin"} # Default IDs if no file exists
@@ -25,30 +26,30 @@ def load_valid_ids():
         print(f"'{VALID_IDS_FILE}' not found. Creating an empty file.")
         with open(VALID_IDS_FILE, "w") as f:
             pass  # Just create an empty file
-        return set()
+        return {}
     
     ids = {}
     with open(VALID_IDS_FILE, "r") as f:
         for line in f:
-            if SEPARATOR in line:
-                user, pwd = line.strip().split(SEPARATOR, 1)
-                ids[user] = pwd
-    
+            parts = line.strip().split(SEPARATOR)
+            if len(parts) == 3:
+                user, salt_hex, vkey_hex = parts
+                ids[user] = (salt_hex, vkey_hex)
     print(f"Loaded {len(ids)} valid IDs from '{VALID_IDS_FILE}'.")
     return ids
 
+    
+
 ''' TODO (Step 2): Modify this function to store verifier (salt + vkey) instead of plaintext passwords.
 '''
-def save_new_id(user_id, password, ids_dict):
-    """Appends a new user ID to the file and updates the set."""
-    if user_id and password:
-        # --- your code here   ---- 
-        with open(VALID_IDS_FILE, "a") as f:
-            f.write(f"{user_id}{SEPARATOR}{password}\n") # placeholder for storing password securely 
+def save_new_id(user_id, salt_hex, vkey_hex, ids_dict):
+    """Store salt and verifier instead of plaintext password."""
+    with open(VALID_IDS_FILE, "a") as f:
+        f.write(f"{user_id}{SEPARATOR}{salt_hex}{SEPARATOR}{vkey_hex}\n")
+    ids_dict[user_id] = (salt_hex, vkey_hex)
+    print(f"New user '{user_id}' registered.")
 
-        ids_dict[user_id] = password # placeholder for storing password securely
-
-        print(f"New user '{user_id}' registered.") 
+ 
 
 
 print("--- Server ---")
@@ -144,29 +145,55 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         '''
 
         # --- your code here   ----
-        credentials = secure_receive_msg(conn).decode('utf-8') # placeholder for receiving credentials
 
+        msg =  secure_receive_msg(conn).decode('utf-8')
+        parts = msg.split()
 
-        # placehoder logic for validating credentials
-        if SEPARATOR in credentials:
-            user_id, password = credentials.split(SEPARATOR, 1)
-        else:
-            print("Invalid credentials format received.")
-            conn.close()
-            exit()
-
-        if user_id in VALID_IDS:
-            if VALID_IDS[user_id] == password: # placeholder for secure password check 
-                secure_send_msg(conn, "ID_VALID".encode('utf-8'))
-            else:
+        if parts[0] == "REGISTER":
+            user_id, salt_hex, vkey_hex = parts[1], parts[2], parts[3]
+            if user_id in VALID_IDS:
                 secure_send_msg(conn, "ID_INVALID".encode('utf-8'))
-                print(f"Invalid password for user '{user_id}'.")
+                print(f"Registration failed: user '{user_id}' already exists.")
                 conn.close()
                 exit()
-        else:
-            # Register new user
-            save_new_id(user_id, password, VALID_IDS)
+            save_new_id(user_id, salt_hex, vkey_hex, VALID_IDS)
             secure_send_msg(conn, "ID_VALID".encode('utf-8'))
+            print(f"User '{user_id}' registered successfully.")
+
+        elif parts[0] == "LOGIN":
+            user_id, A_hex = parts[1], parts[2]
+            if user_id not in VALID_IDS:
+                secure_send_msg(conn, "ID_INVALID".encode('utf-8'))
+                print(f"Login failed: user '{user_id}' not found.")
+                conn.close()
+                exit()
+
+            salt_hex, vkey_hex = VALID_IDS[user_id]
+            salt = binascii.unhexlify(salt_hex)
+            vkey = binascii.unhexlify(vkey_hex)
+            A_bytes = binascii.unhexlify(A_hex)
+
+            # SRP verifier
+            sv = srp.Verifier(user_id, salt, vkey, A_bytes)
+            s_B, B = sv.get_challenge()
+            # Send salt + B
+            B_hex = binascii.hexlify(B).decode()
+            secure_send_msg(conn, f"{salt_hex} {B_hex}".encode())
+
+            # Receive proof M
+            M_hex = secure_receive_msg(conn).decode()
+            M = bytes.fromhex(M_hex)
+
+            HAMK = sv.verify_session(M)    
+
+            if HAMK is None:
+                secure_send_msg(conn, "ID_INVALID".encode('utf-8'))
+                print(f"Login failed for user '{user_id}'.")
+                conn.close()
+                exit()
+            else:
+                secure_send_msg(conn, "ID_VALID".encode('utf-8'))
+                print(f"User '{user_id}' authenticated successfully.")
 
         # --- your code end here  ----
 

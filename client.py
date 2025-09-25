@@ -4,6 +4,8 @@
 import socket
 import os
 import sys
+import srp
+import binascii
 
 # --- Configuration ---
 HOST = '127.0.0.1'  # The server's hostname or IP address
@@ -94,7 +96,45 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             print("Invalid password format. It should be alphanumeric and 8-64 characters long.")
             sys.exit() 
 
-        # ---- your code here   ----
+        mode = input("Are you a new user? (yes/no): ").strip().lower()
+
+        if mode == "yes":
+            salt, vkey = srp.create_salted_verification_key(user_id, password)
+            salt_hex = binascii.hexlify(salt).decode()
+            vkey_hex = binascii.hexlify(vkey).decode()
+            msg = f"REGISTER {user_id} {salt_hex} {vkey_hex}"
+            print("DEBUG: sending to server:", msg)
+            secure_send_msg(s, msg.encode())
+            response = secure_receive_msg(s).decode()
+            if response != "ID_VALID":
+                print("Authentication Failed.")
+                sys.exit()
+            print("Authentication Successful.")
+        else:
+            usr =  srp.User(user_id, password)
+            uname, A = usr.start_authentication()
+
+            print("DEBUG: sending to server:", f"LOGIN {uname} {A.hex()}")
+            secure_send_msg(s, f"LOGIN {uname} {A.hex()}".encode())
+
+            resp = secure_receive_msg(s).decode().split()
+            salt_hex, B_hex = resp[0], resp[1] 
+            salt = binascii.unhexlify(salt_hex)
+            B = binascii.unhexlify(B_hex)
+
+            usr.process_challenge(salt,B)
+
+            M = usr.M
+            print("Debug: sending  proof M:", M.hex())
+            secure_send_msg(s, M.hex().encode())
+
+            resp = secure_receive_msg(s).decode()
+            if resp != "ID_VALID":
+                print("Authentication Failed.")
+                sys.exit()
+            print("Authentication Successfull.")     
+
+        """# ---- your code here   ----
         credentials = f"{user_id}{SEPARATOR}{password}" # Placeholder for credentials to be sent 
 
         # placehoder responce logic for validating credentials
@@ -110,7 +150,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         # DO NOT CHANGE THE PRINT STATEMENT BELOW. ALWAYS INCLUDE IT WHEN ID IS VALID or REGISTER SUCCESS.
         print("Authentication Successful.")
 
-        # ---- your code end here  ----
+        # ---- your code end here  ----"""
 
         
 
