@@ -132,7 +132,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             if resp != "ID_VALID":
                 print("Authentication Failed.")
                 sys.exit()
-            print("Authentication Successfull.")     
+            print("Authentication Successful.")     
 
         """# ---- your code here   ----
         credentials = f"{user_id}{SEPARATOR}{password}" # Placeholder for credentials to be sent 
@@ -196,10 +196,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                     with open(filepath, "rb") as f:
                         file_data = f.read()
                         # ---- your code here   ----
-                        encrypted_data = file_data # Placeholder for encrypted file data
-
-
-
+                        encrypted_data = encrypt_file_blob(password,file_data) # Placeholder for encrypted file data
 
                         print(f"Server is ready. Sending file '{filepath}'...")
                          # Send file size first
@@ -221,14 +218,16 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                     # Signal server we're ready to receive
                     secure_send_msg(s, "CLIENT_READY".encode('utf-8'))
                     data = secure_receive_msg(s)
-                    print(f"received data {data}")
+                    try:
+                        plaintext = decrypt_file_blob(password, data)
+                    except Exception as e:
+                        print(f"Decryption failed: {e}")
+                        plaintext = b""    
+                    print(f"received data {plaintext}")
                     with open(save_path, "wb") as f:
                         '''TODO (Step 3): decode the file (Secrecy and Integrity)'''
                         # ---- your code here   ----
-
-
-
-                        f.write(data)
+                        f.write(plaintext)
                     print(f"File '{filename}' downloaded successfully to '{save_path}'")
 
     except ConnectionRefusedError:
