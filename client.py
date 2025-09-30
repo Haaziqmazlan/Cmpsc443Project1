@@ -43,6 +43,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         # ---- your code here   ----
         #session_key = b"123" # placeholder for keys to be sent to server
         #s.sendall(session_key) # placeholder for sending keys to server
+
         # 1) Receive server public key (framed)
         pem_len = int.from_bytes(s.recv(4), "big")
         public_pem = b""
@@ -85,20 +86,24 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             Client should never send plaintext passwords. 
             Think about the difference between registering a new ID and logging in with an existing ID.
         '''
+        # Ask first: new or returning
+        mode = input("Are you a new user? (yes/no): ").strip().lower()
+
+        # Then collect credentials
         user_id = input("Enter your user ID: ")
         password = input("Enter your password: ")
-            # Filter your id to only allow a combination of of alphanumeric characters [0-9a-zA-Z], and length to be between 2-20 characters.
-        #   Filter your password to only allow alphanumeric characters [0-9a-zA-Z], and its length to be between 8 to 64 characters.
+
+        # Validation rules
         if not (user_id.isalnum() and 2 <= len(user_id) <= 20):
             print("Invalid user ID format. It should be alphanumeric and 2-20 characters long.")
             sys.exit()
         if not (password.isalnum() and 8 <= len(password) <= 64):
             print("Invalid password format. It should be alphanumeric and 8-64 characters long.")
-            sys.exit() 
+            sys.exit()
 
-        mode = input("Are you a new user? (yes/no): ").strip().lower()
-
+        # Handle REGISTER vs LOGIN
         if mode == "yes":
+            # REGISTER flow
             salt, vkey = srp.create_salted_verification_key(user_id, password)
             salt_hex = binascii.hexlify(salt).decode()
             vkey_hex = binascii.hexlify(vkey).decode()
@@ -110,50 +115,33 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                 print("Authentication Failed.")
                 sys.exit()
             print("Authentication Successful.")
+
         else:
-            usr =  srp.User(user_id, password)
+            # LOGIN flow
+            usr = srp.User(user_id, password)
             uname, A = usr.start_authentication()
 
             print("DEBUG: sending to server:", f"LOGIN {uname} {A.hex()}")
             secure_send_msg(s, f"LOGIN {uname} {A.hex()}".encode())
 
             resp = secure_receive_msg(s).decode().split()
-            salt_hex, B_hex = resp[0], resp[1] 
+            salt_hex, B_hex = resp[0], resp[1]
             salt = binascii.unhexlify(salt_hex)
             B = binascii.unhexlify(B_hex)
 
-            usr.process_challenge(salt,B)
+            usr.process_challenge(salt, B)
 
             M = usr.M
-            print("Debug: sending  proof M:", M.hex())
+            print("Debug: sending proof M:", M.hex())
             secure_send_msg(s, M.hex().encode())
 
             resp = secure_receive_msg(s).decode()
             if resp != "ID_VALID":
                 print("Authentication Failed.")
                 sys.exit()
-            print("Authentication Successful.")     
+            print("Authentication Successful.")    
 
-        """# ---- your code here   ----
-        credentials = f"{user_id}{SEPARATOR}{password}" # Placeholder for credentials to be sent 
-
-        # placehoder responce logic for validating credentials
-        secure_send_msg(s, credentials.encode('utf-8'))
-        
-        response = secure_receive_msg(s).decode('utf-8')
-        if response != "ID_VALID":
-
-            # DO NOT CHANGE THE PRINT STATEMENT BELOW. ALWAYS INCLUDE IT WHEN ID IS INVALID or REGISTER FAILED.
-            print("Authentication Failed.") 
-            sys.exit() # Exit the script
-        
-        # DO NOT CHANGE THE PRINT STATEMENT BELOW. ALWAYS INCLUDE IT WHEN ID IS VALID or REGISTER SUCCESS.
-        print("Authentication Successful.")
-
-        # ---- your code end here  ----"""
-
-        
-
+        # ---- your code here ----
         print("Commands: send <filepath>, get <filename>, exit")
 
         ''' TODO (Step 3): before you send files, you need to obtain your master key for file encryption

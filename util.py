@@ -74,7 +74,7 @@ def secure_receive_msg(s: socket) -> bytes:
 FILE_SALT_SIZE = 16        # 128-bit salt
 FILE_NONCE_SIZE = 13       # AES-CCM requires 7–13; use max (13)
 PBKDF2_ITERS = 200_000     # iteration count for class project
-FILE_HEADER = b"ENCV1"     # magic header to identify our file format
+FILE_HEADER = b"ENCV1"     # header to identify our file format
 
 def _derive_file_key(password: str, salt: bytes) -> bytes:
     kdf = PBKDF2HMAC(
